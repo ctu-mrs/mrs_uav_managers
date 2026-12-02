@@ -198,7 +198,7 @@ def generate_launch_description():
 
             # errorgraph
             ("~/errors_in", "errors"),
-            ("~/errors_out", "root_errors"),
+            ("~/errorgraph_out", "~/errorgraph"),
             ("~/errors", "errors"),
         ],
 
