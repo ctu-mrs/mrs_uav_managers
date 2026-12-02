@@ -3,6 +3,7 @@ mrs_uav_managers:
     rate:
       main: 10.0 # [Hz]
       state: 100.0 # [Hz]
+      # must be faster than the ErrorPublisher (1 Hz)
       error_publisher: 2.0 # [Hz]
       host_info: 1.0 # [Hz]
 

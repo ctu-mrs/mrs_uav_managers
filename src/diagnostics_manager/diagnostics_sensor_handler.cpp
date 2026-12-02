@@ -156,11 +156,7 @@ mrs_msgs::msg::SensorStatus DiagnosticsSensorHandler::updateStatus() {
     ss.rate                         = 0.0;
     ss.message                      = "No messages received for " + formatDecimal(elapsed_since_init) + " seconds since startup";
     ss.level                        = mrs_msgs::msg::SensorStatus::ERROR;
-    mrs_lib::errorgraph::node_id_t source_node;
-    source_node.node      = expected_publisher_node_;
-    source_node.component = expected_publisher_component_;
-    error_publisher_->addWaitingForTopicError(topic_, source_node);
-    ss.details = fill_details();
+    ss.details                      = fill_details();
     return ss;
   }
 
@@ -171,11 +167,7 @@ mrs_msgs::msg::SensorStatus DiagnosticsSensorHandler::updateStatus() {
     ss.rate                      = 0.0;
     ss.message                   = "No messages received for " + formatDecimal(time_since_last) + " seconds";
     ss.level                     = mrs_msgs::msg::SensorStatus::ERROR;
-    mrs_lib::errorgraph::node_id_t source_node;
-    source_node.node      = expected_publisher_node_;
-    source_node.component = expected_publisher_component_;
-    error_publisher_->addWaitingForTopicError(topic_, source_node);
-    ss.details = fill_details();
+    ss.details                   = fill_details();
     return ss;
   }
 
@@ -246,6 +238,39 @@ double DiagnosticsSensorHandler::getMeasuredRate() const {
 
 bool DiagnosticsSensorHandler::isInGracePeriod(const rclcpp::Time &now) const {
   return (now - init_time_).seconds() < GRACE_PERIOD_S;
+}
+
+//}
+
+/* reportMissingTopic() //{ */
+
+void DiagnosticsSensorHandler::reportMissingTopic() {
+
+  if (!is_initialized_) {
+    return;
+  }
+
+  const rclcpp::Time now = rclcpp::Clock(RCL_STEADY_TIME).now();
+
+  // Same conditions as the "No messages received" statuses of updateStatus()
+  if (isInGracePeriod(now)) {
+    return;
+  }
+
+  RuntimeState snapshot;
+  {
+    std::scoped_lock lock(mutex_state_);
+    snapshot = state_;
+  }
+
+  if (snapshot.msg_count != 0 && isTopicFresh(now, snapshot.last_msg_wall_time)) {
+    return;
+  }
+
+  mrs_lib::errorgraph::node_id_t source_node;
+  source_node.node      = expected_publisher_node_;
+  source_node.component = expected_publisher_component_;
+  error_publisher_->addWaitingForTopicError(topic_, source_node);
 }
 
 //}
