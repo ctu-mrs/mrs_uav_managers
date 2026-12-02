@@ -128,7 +128,7 @@ void DiagnosticsManager::initialize() {
   shopts.autostart                           = true;
   shopts.subscription_options.callback_group = cbkgrp_subs_;
 
-  ph_root_errors_ = mrs_lib::PublisherHandler<mrs_msgs::msg::ErrorgraphElementArray>(node_, "~/errors_out");
+  ph_errorgraph_ = mrs_lib::PublisherHandler<mrs_msgs::msg::Errorgraph>(node_, "~/errorgraph_out");
   sh_errorgraph_error_msg_ =
       mrs_lib::SubscriberHandler<mrs_msgs::msg::ErrorgraphElement>(shopts, "~/errors_in", &DiagnosticsManager::cbk_errorgraph_element, this);
 
@@ -539,16 +539,9 @@ void DiagnosticsManager::timerErrorPublishing() {
 
   std::scoped_lock lck(errorgraph_mtx_);
 
-  mrs_msgs::msg::ErrorgraphElementArray root_errors_msg;
-  root_errors_msg.stamp = clock_->now();
-
-  const auto root_errors = errorgraph_.find_error_roots();
-
-  for (const auto &error : root_errors) {
-    root_errors_msg.elements.push_back(std::visit([](const auto &info) { return info.to_msg(); }, error));
-  }
-
-  ph_root_errors_.publish(root_errors_msg);
+  // GeneralRobotInfo.errors are rendered from this snapshot, so they always match the published graph
+  last_errorgraph_ = errorgraph_.get_graph();
+  ph_errorgraph_.publish(last_errorgraph_.to_msg());
 }
 
 //}
@@ -725,7 +718,7 @@ mrs_msgs::msg::GeneralRobotInfo DiagnosticsManager::parse_general_robot_info(sen
   { // find all errors
     std::scoped_lock lck(errorgraph_mtx_);
 
-    msg.errors = error_lines(errorgraph_.find_error_roots());
+    msg.errors = error_lines(last_errorgraph_.error_roots);
   }
   return msg;
 }

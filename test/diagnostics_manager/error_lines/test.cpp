@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include <mrs_uav_managers/diagnostics_manager/error_lines.hpp>
 
 using mrs_lib::errorgraph::Errorgraph;
@@ -108,3 +110,146 @@ TEST(ErrorLines, Mixed) {
   const auto lines = error_lines({node("ControlManager", {"no tracker"}), topic("/t", {"A", "main"}, node_id_t{}), node("UavManager", {}, true)});
   EXPECT_EQ(lines, (std::vector<std::string>{"ControlManager.main: no tracker", "UavManager.main: not responding", "A.main: waiting for /t"}));
 }
+
+/* lines from real errorgraphs //{ */
+
+// GeneralRobotInfo.errors are error_lines() of the snapshot's error_roots: they must be empty exactly when no element of the
+// published graph is an error root
+namespace
+{
+
+struct wait_t
+{
+  std::string topic;              // a wait for a topic if not empty
+  node_id_t   expected_publisher; // of the topic
+  node_id_t   node;               // otherwise a wait for this node
+};
+
+mrs_msgs::msg::ErrorgraphElement report(const rclcpp::Time &stamp, const node_id_t &id, const std::vector<std::string> &descriptions,
+                                        const std::vector<wait_t> &waits = {}) {
+  mrs_msgs::msg::ErrorgraphElement msg;
+  msg.stamp                 = stamp;
+  msg.source_node.node      = id.node;
+  msg.source_node.component = id.component;
+  for (const auto &description : descriptions) {
+    mrs_msgs::msg::ErrorgraphError error;
+    error.stamp       = stamp;
+    error.type        = mrs_msgs::msg::ErrorgraphError::TYPE_GENERAL;
+    error.description = description;
+    msg.errors.push_back(error);
+  }
+  for (const auto &wait : waits) {
+    mrs_msgs::msg::ErrorgraphError error;
+    error.stamp = stamp;
+    if (!wait.topic.empty()) {
+      error.type                         = mrs_msgs::msg::ErrorgraphError::TYPE_WAITING_FOR_TOPIC;
+      error.waited_for_topic             = wait.topic;
+      error.expected_publisher.node      = wait.expected_publisher.node;
+      error.expected_publisher.component = wait.expected_publisher.component;
+    } else {
+      error.type                      = mrs_msgs::msg::ErrorgraphError::TYPE_WAITING_FOR_NODE;
+      error.waited_for_node.node      = wait.node.node;
+      error.waited_for_node.component = wait.node.component;
+    }
+    msg.errors.push_back(error);
+  }
+  return msg;
+}
+
+class ErrorLinesFromGraph : public ::testing::Test {
+protected:
+  rclcpp::Clock::SharedPtr clock_ = std::make_shared<rclcpp::Clock>(RCL_ROS_TIME);
+  Errorgraph               graph_{clock_};
+
+  const node_id_t a_{"A", "main"};
+  const node_id_t b_{"B", "main"};
+  const node_id_t c_{"C", "main"};
+
+  void add(const node_id_t &id, const std::vector<std::string> &descriptions, const std::vector<wait_t> &waits = {}) {
+    graph_.add_element_from_msg(report(clock_->now(), id, descriptions, waits));
+  }
+
+  void add_stale(const node_id_t &id, const std::vector<std::string> &descriptions, const std::vector<wait_t> &waits = {}) {
+    graph_.add_element_from_msg(report(clock_->now() - rclcpp::Duration::from_seconds(10.0), id, descriptions, waits));
+  }
+
+  // lines exactly when the graph has a root; returns whether it has one
+  bool expect_lines_iff_roots() {
+    const auto snapshot  = graph_.get_graph();
+    const bool has_roots = std::any_of(snapshot.elements.begin(), snapshot.elements.end(), [](const auto &element) { return element.error_root; });
+    const auto lines     = error_lines(snapshot.error_roots);
+    EXPECT_EQ(has_roots, !lines.empty()) << (lines.empty() ? std::string("no lines") : "first line: " + lines.front());
+    return has_roots;
+  }
+};
+
+} // namespace
+
+TEST_F(ErrorLinesFromGraph, Healthy) {
+  add(a_, {});
+  add(b_, {});
+  EXPECT_FALSE(expect_lines_iff_roots());
+}
+
+TEST_F(ErrorLinesFromGraph, TopicFromHealthyPublisher) {
+  add(a_, {}, {{"/t", b_, {}}});
+  add(b_, {});
+  EXPECT_TRUE(expect_lines_iff_roots());
+}
+
+TEST_F(ErrorLinesFromGraph, TopicFromBrokenPublisher) {
+  add(a_, {}, {{"/t", b_, {}}});
+  add(b_, {"broken"});
+  EXPECT_TRUE(expect_lines_iff_roots());
+}
+
+TEST_F(ErrorLinesFromGraph, ChainEndingAtHealthyNode) {
+  add(a_, {}, {{"", {}, b_}});
+  add(b_, {}, {{"", {}, c_}});
+  add(c_, {});
+  EXPECT_TRUE(expect_lines_iff_roots());
+}
+
+TEST_F(ErrorLinesFromGraph, NodeLoop) {
+  add(a_, {}, {{"", {}, b_}});
+  add(b_, {}, {{"", {}, a_}});
+  EXPECT_TRUE(expect_lines_iff_roots());
+}
+
+TEST_F(ErrorLinesFromGraph, LoopThroughTopic) {
+  add(a_, {}, {{"/t", b_, {}}});
+  add(b_, {}, {{"", {}, a_}});
+  EXPECT_TRUE(expect_lines_iff_roots());
+}
+
+TEST_F(ErrorLinesFromGraph, NotReportingNode) {
+  add_stale(a_, {});
+  EXPECT_TRUE(expect_lines_iff_roots());
+}
+
+TEST_F(ErrorLinesFromGraph, NotReportingWaiterOfHealthyNode) {
+  add_stale(a_, {}, {{"", {}, b_}});
+  add(b_, {});
+  EXPECT_TRUE(expect_lines_iff_roots());
+}
+
+TEST_F(ErrorLinesFromGraph, NotReportingWaiterOfTopic) {
+  add_stale(a_, {}, {{"/t", b_, {}}});
+  add(b_, {});
+  EXPECT_TRUE(expect_lines_iff_roots());
+}
+
+TEST_F(ErrorLinesFromGraph, WaitForTopicAndBrokenNode) {
+  add(a_, {}, {{"/t", b_, {}}, {"", {}, c_}});
+  add(b_, {});
+  add(c_, {"broken"});
+  EXPECT_TRUE(expect_lines_iff_roots());
+}
+
+TEST_F(ErrorLinesFromGraph, OwnErrorAndTopicWait) {
+  add(a_, {"broken"}, {{"/t", b_, {}}});
+  add(b_, {});
+  EXPECT_TRUE(expect_lines_iff_roots());
+}
+
+//}
