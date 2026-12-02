@@ -43,6 +43,9 @@ public:
   // Called periodically by DiagnosticsManager to get this handler's current health (rate/staleness plus fill_details()).
   virtual mrs_msgs::msg::SensorStatus updateStatus();
 
+  // Called periodically by DiagnosticsManager (faster than the ErrorPublisher publishes) to report waiting for the main topic while it is missing.
+  void reportMissingTopic();
+
   virtual ~DiagnosticsSensorHandler() = default;
 
   std::string name_;

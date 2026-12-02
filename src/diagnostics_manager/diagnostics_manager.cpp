@@ -517,6 +517,14 @@ void DiagnosticsManager::timerErrorPublishing() {
     error_publisher_->addGeneralError(static_cast<mrs_lib::errorgraph::ErrorPublisher::error_id_t>(i), "Sensor handler " + failed.name + ": " + failed.message);
   }
 
+  // Missing sensor topics are reported here, not in timerUpdateSensorStatus(), which is not faster than the ErrorPublisher.
+  {
+    std::scoped_lock lck(mutex_sensor_handler_list_);
+    for (auto &handler : sensor_handlers_) {
+      handler->reportMissingTopic();
+    }
+  }
+
   if (peekFreshMsg(sh_hw_api_status_) == nullptr) {
     error_publisher_->addWaitingForNodeError({"HwApiManager", "main"});
   }
