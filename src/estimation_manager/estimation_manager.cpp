@@ -1178,6 +1178,7 @@ void EstimationManager::timerPublishDiagnostics() {
     diagnostics.estimator_agl_height = est_alt_agl_name_;
     diagnostics.agl_height           = agl_height.value;
   } else {
+    // consumers such as UavManager read "NOT_USED" to know there is no AGL height
     diagnostics.estimator_agl_height = "NOT_USED";
     diagnostics.agl_height           = std::nanf("");
   }
