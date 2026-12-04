@@ -77,14 +77,10 @@ protected:
   double      rate_tolerance_      = 0.3;
   bool        no_upper_rate_limit_ = false; // set when expected_rate config used the "N+" (floor-only) syntax
 
-  // Grace period before reporting rate errors
-  static constexpr double GRACE_PERIOD_S = 5.0;
-  rclcpp::Time            init_time_;
-
   // Runtime state updated from subscriber callbacks
   struct RuntimeState
   {
-    rclcpp::Time               last_msg_wall_time{0, 0, RCL_STEADY_TIME};
+    rclcpp::Time               last_msg_time{0, 0, RCL_ROS_TIME};
     uint64_t                   msg_count{0};
     std::optional<std::string> last_frame_id; // set by recordMessageReceived(frame_id)
   };
@@ -94,6 +90,7 @@ protected:
   // Sliding-window rate tracker (internally synchronised)
   utils::RateTracker rate_tracker_;
 
+  rclcpp::Clock::SharedPtr                 clock_;
   mrs_lib::SubscriberHandlerOptions        shopts_;
   rclcpp::QoS                              qos_profile_{10};
   std::shared_ptr<mrs_lib::TimeoutManager> timeout_manager_;
@@ -111,9 +108,6 @@ protected:
 
   /** @brief Current measured rate from the sliding-window tracker. */
   double getMeasuredRate() const;
-
-  /** @brief True while the node is still within the startup grace period. */
-  bool isInGracePeriod(const rclcpp::Time &now) const;
 
   /** @brief True if @p last_msg is recent enough (within 3× the main topic's expected period). */
   bool isTopicFresh(const rclcpp::Time &now, const rclcpp::Time &last_msg) const;
