@@ -2,7 +2,7 @@
 #include <rclcpp/time.hpp>
 
 #include <mrs_uav_testing/test_generic.h>
-#include <mrs_msgs/msg/errorgraph_element.hpp>
+#include <mrs_msgs/msg/errorgraph_element_array.hpp>
 #include <mrs_msgs/msg/errorgraph_error.hpp>
 
 #include <map>
@@ -31,7 +31,7 @@ private:
   std::mutex                          mtx_;
   std::map<std::string, ManagerState> manager_states_;
 
-  rclcpp::Subscription<mrs_msgs::msg::ErrorgraphElement>::SharedPtr sub_;
+  rclcpp::Subscription<mrs_msgs::msg::ErrorgraphElementArray>::SharedPtr sub_;
 
   const std::string topic_name_ = "/uav1/errors";
 
@@ -54,8 +54,15 @@ Tester::Tester() : mrs_uav_testing::TestGeneric() {
     manager_states_[name] = ManagerState{};
   }
 
-  sub_ = node_->create_subscription<mrs_msgs::msg::ErrorgraphElement>(topic_name_, 100,
-                                                                      [this](const mrs_msgs::msg::ErrorgraphElement::SharedPtr msg) { errorsCallback(msg); });
+  sub_ =
+      node_->create_subscription<mrs_msgs::msg::ErrorgraphElementArray>(topic_name_, 100, [this](const mrs_msgs::msg::ErrorgraphElementArray::SharedPtr msg) {
+        // only the managers' own elements
+        for (const auto &element : msg->elements) {
+          if (element.source_node.component == "main") {
+            errorsCallback(std::make_shared<mrs_msgs::msg::ErrorgraphElement>(element));
+          }
+        }
+      });
 }
 
 void Tester::errorsCallback(const mrs_msgs::msg::ErrorgraphElement::SharedPtr msg) {
