@@ -3,7 +3,7 @@
 
 #include <mrs_msgs/msg/uav_info.hpp>
 #include <mrs_msgs/msg/general_robot_info.hpp>
-#include <mrs_msgs/msg/errorgraph_element.hpp>
+#include <mrs_msgs/msg/errorgraph_element_array.hpp>
 #include <mrs_msgs/msg/errorgraph_error.hpp>
 #include <mrs_msgs/msg/errorgraph.hpp>
 
@@ -19,27 +19,31 @@ class Tester : public mrs_uav_testing::TestGeneric {
 
 public:
   Tester() : mrs_uav_testing::TestGeneric() {
-    sub_errors_ = node_->create_subscription<mrs_msgs::msg::ErrorgraphElement>(
-        "/uav1/errors", 100, [this](const mrs_msgs::msg::ErrorgraphElement::SharedPtr msg) { errorsCallback(msg); });
+    sub_errors_ = node_->create_subscription<mrs_msgs::msg::ErrorgraphElementArray>("/uav1/errors", 100,
+                                                                                    [this](const mrs_msgs::msg::ErrorgraphElementArray::SharedPtr msg) {
+                                                                                      for (const auto &element : msg->elements) {
+                                                                                        errorsCallback(element);
+                                                                                      }
+                                                                                    });
   }
 
   bool test(void);
 
 private:
-  rclcpp::Subscription<mrs_msgs::msg::ErrorgraphElement>::SharedPtr sub_errors_;
-  std::mutex                                                        errors_mtx_;
-  std::optional<mrs_msgs::msg::ErrorgraphElement>                   last_diagnostics_manager_msg_;
-  bool                                                              saw_any_waiting_error_ = false;
+  rclcpp::Subscription<mrs_msgs::msg::ErrorgraphElementArray>::SharedPtr sub_errors_;
+  std::mutex                                                             errors_mtx_;
+  std::optional<mrs_msgs::msg::ErrorgraphElement>                        last_diagnostics_manager_msg_;
+  bool                                                                   saw_any_waiting_error_ = false;
 
-  void errorsCallback(const mrs_msgs::msg::ErrorgraphElement::SharedPtr msg);
+  void errorsCallback(const mrs_msgs::msg::ErrorgraphElement &element);
 };
 
-void Tester::errorsCallback(const mrs_msgs::msg::ErrorgraphElement::SharedPtr msg) {
+void Tester::errorsCallback(const mrs_msgs::msg::ErrorgraphElement &element) {
   std::scoped_lock lck(errors_mtx_);
-  if (msg->source_node.node == "DiagnosticsManager" && msg->source_node.component == "main") {
-    last_diagnostics_manager_msg_ = *msg;
+  if (element.source_node.node == "DiagnosticsManager" && element.source_node.component == "main") {
+    last_diagnostics_manager_msg_ = element;
 
-    for (const auto &error : msg->errors) {
+    for (const auto &error : element.errors) {
       if (error.type == mrs_msgs::msg::ErrorgraphError::TYPE_WAITING_FOR_NODE) {
         saw_any_waiting_error_ = true;
         break;
