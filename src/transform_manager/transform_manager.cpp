@@ -351,7 +351,7 @@ void TransformManager::initialize() {
     double world_origin_x = 0;
     double world_origin_y = 0;
 
-    Support::loadWorldOrigin(param_loader, node_->get_logger(), error_publisher_, getPrintName(), world_origin_x, world_origin_y,
+    Support::loadWorldOrigin(param_loader, node_->get_logger(), *error_publisher_, getPrintName(), world_origin_x, world_origin_y,
                              world_origin_use_home_position_);
 
     world_origin_.x = world_origin_x;

@@ -4,6 +4,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <mrs_lib/transformer.h>
 #include <mrs_lib/scope_timer.h>
+#include <mrs_lib/errorgraph/error_publisher.h>
 
 namespace mrs_uav_managers
 {
@@ -61,6 +62,8 @@ struct CommonHandlers_t
   WorldOrigin_t                         world_origin;
   ScopeTimer_t                          scope_timer;
   DebugTopics_t                         debug_topics;
+
+  std::shared_ptr<mrs_lib::errorgraph::ErrorPublisher> error_publisher;
 };
 
 } // namespace estimation_manager
