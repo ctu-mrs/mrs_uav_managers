@@ -356,7 +356,6 @@ private:
   {
     invalid_state,
     nans_detected,
-    no_healthy_estimator_available,
     in_failsafe_state,
   };
 
@@ -1288,7 +1287,6 @@ void EstimationManager::timerCheckHealth() {
         sm_->changeToPreSwitchState();
       } else { // cannot switch to healthy estimator - failsafe necessary
         RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "Cannot switch to any healthy estimator. Triggering failsafe.");
-        error_publisher_->addGeneralError(error_type_t::no_healthy_estimator_available, "Cannot switch to any healthy estimator. Triggering failsafe.");
         sm_->changeState(StateMachine::FAILSAFE_STATE);
       }
     }
@@ -1300,7 +1298,7 @@ void EstimationManager::timerCheckHealth() {
       failsafe_call_succeeded_ = true;
     }
     RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "we are in failsafe state");
-    error_publisher_->addGeneralError(error_type_t::in_failsafe_state, "Estimation manager in failsafe state.");
+    error_publisher_->addGeneralError(error_type_t::in_failsafe_state, "Failsafe activated");
   }
 
   // standard takeoff
