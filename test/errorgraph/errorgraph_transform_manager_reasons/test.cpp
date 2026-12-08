@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-// NaN on several transform_manager inputs at once: each must be reported as its own error
+// NaN on several transform_manager inputs (incl. a TfSource) at once: each must be reported as its own error
 
 class Tester : public mrs_uav_testing::TestGeneric {
 
@@ -34,6 +34,7 @@ private:
   rclcpp::Publisher<mrs_msgs::msg::UavState>::SharedPtr       pub_uav_state_;
   rclcpp::Publisher<mrs_msgs::msg::Float64Stamped>::SharedPtr pub_height_agl_;
   rclcpp::Publisher<sensor_msgs::msg::NavSatFix>::SharedPtr   pub_gnss_;
+  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr       pub_gps_garmin_odom_;
 
   void publishNans();
 
@@ -59,6 +60,9 @@ Tester::Tester() : mrs_uav_testing::TestGeneric() {
   pub_uav_state_  = node_->create_publisher<mrs_msgs::msg::UavState>("/uav1/estimation_manager/uav_state", 10);
   pub_height_agl_ = node_->create_publisher<mrs_msgs::msg::Float64Stamped>("/uav1/estimation_manager/height_agl", 10);
   pub_gnss_       = node_->create_publisher<sensor_msgs::msg::NavSatFix>("/uav1/hw_api/gnss", 10);
+
+  // a TfSource input (gps_garmin is the only estimator in this test)
+  pub_gps_garmin_odom_ = node_->create_publisher<nav_msgs::msg::Odometry>("/uav1/estimation_manager/gps_garmin/odom", 10);
 }
 
 void Tester::publishNans() {
@@ -88,6 +92,14 @@ void Tester::publishNans() {
   gnss.longitude     = 14.0;
   gnss.altitude      = 300.0;
   pub_gnss_->publish(gnss);
+
+  nav_msgs::msg::Odometry odom;
+  odom.header.stamp            = now;
+  odom.header.frame_id         = "uav1/gps_garmin_origin";
+  odom.child_frame_id          = "uav1/fcu";
+  odom.pose.pose.position.x    = nan;
+  odom.pose.pose.orientation.w = 1.0;
+  pub_gps_garmin_odom_->publish(odom);
 }
 
 bool Tester::hasError(const mrs_msgs::msg::ErrorgraphElement &element, const std::string &text) {
@@ -144,14 +156,15 @@ bool Tester::test(void) {
     const bool uav_state  = hasErrorContaining(element, "UAV state");
     const bool height_agl = hasError(element, "NaN in AGL height, height_agl not published");
     const bool gnss       = hasError(element, "NaN in GNSS, UTM not computed");
+    const bool gps_garmin = hasError(element, "NaN in gps_garmin odometry, TF not published");
 
-    if (uav_state && height_agl && gnss) {
-      RCLCPP_INFO(node_->get_logger(), "SUCCESS: NaN in UAV state, AGL height and GNSS reported as separate errors");
+    if (uav_state && height_agl && gnss && gps_garmin) {
+      RCLCPP_INFO(node_->get_logger(), "SUCCESS: NaN in UAV state, AGL height, GNSS and gps_garmin odometry reported as separate errors");
       return true;
     }
   }
 
-  RCLCPP_ERROR(node_->get_logger(), "FAILED: no TransformManager.main element with all three errors (%zu elements received)", elements_.size());
+  RCLCPP_ERROR(node_->get_logger(), "FAILED: no TransformManager.main element with all four errors (%zu elements received)", elements_.size());
   for (const auto &element : elements_) {
     for (const auto &error : element.errors) {
       RCLCPP_ERROR(node_->get_logger(), "  got: '%s'", error.description.c_str());

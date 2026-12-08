@@ -497,7 +497,7 @@ void TransformManager::initialize() {
       error_publisher_->flushAndShutdown();
     }
 
-    tf_sources_.push_back(std::make_unique<TfSource>(tf_source_name, node_, source_param_loader, broadcaster_, ch_, is_utm_source));
+    tf_sources_.push_back(std::make_unique<TfSource>(tf_source_name, node_, source_param_loader, broadcaster_, ch_, is_utm_source, error_publisher_.get()));
   }
 
   // additionally publish tf of all available estimators
@@ -552,7 +552,7 @@ void TransformManager::initialize() {
       error_publisher_->flushAndShutdown();
     }
 
-    tf_sources_.push_back(std::make_unique<TfSource>(estimator_name, node_, estimator_param_loader, broadcaster_, ch_, is_utm_source));
+    tf_sources_.push_back(std::make_unique<TfSource>(estimator_name, node_, estimator_param_loader, broadcaster_, ch_, is_utm_source, error_publisher_.get()));
   }
 
   // initialize mapping_origin tf
@@ -605,7 +605,7 @@ void TransformManager::initialize() {
       error_publisher_->flushAndShutdown();
     }
 
-    tf_mapping_origin_ = std::make_unique<TfMappingOrigin>(node_, mapping_param_loader, broadcaster_, ch_);
+    tf_mapping_origin_ = std::make_unique<TfMappingOrigin>(node_, mapping_param_loader, broadcaster_, ch_, error_publisher_.get());
   }
 
   //}
