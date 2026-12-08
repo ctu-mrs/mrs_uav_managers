@@ -9,6 +9,7 @@
 #include <mrs_lib/transform_broadcaster.h>
 #include <mrs_lib/attitude_converter.h>
 #include <mrs_lib/publisher_handler.h>
+#include <mrs_lib/errorgraph/error_publisher.h>
 
 #include <nav_msgs/msg/odometry.hpp>
 #include <mrs_msgs/msg/float64_stamped.hpp>
@@ -17,6 +18,8 @@
 
 #include <mrs_uav_managers/estimation_manager/support.h>
 #include <mrs_uav_managers/estimation_manager/common_handlers.h>
+
+#include <transform_manager/error_types.h>
 
 namespace mrs_uav_managers
 {
@@ -29,8 +32,12 @@ class TfMappingOrigin {
 public:
   /*//{ constructor */
   TfMappingOrigin(const rclcpp::Node::SharedPtr &node, std::shared_ptr<mrs_lib::ParamLoader> param_loader,
-                  const std::shared_ptr<mrs_lib::TransformBroadcaster> &broadcaster, const std::shared_ptr<estimation_manager::CommonHandlers_t> ch)
+                  const std::shared_ptr<mrs_lib::TransformBroadcaster> &broadcaster, const std::shared_ptr<estimation_manager::CommonHandlers_t> ch,
+                  mrs_lib::errorgraph::ErrorPublisher *error_publisher)
       : broadcaster_(broadcaster), ch_(ch) {
+
+    // own error list in the transform_manager's element, created before the subscribers start
+    error_pub_ = error_publisher->createComponent("main");
 
     node_  = node;
     clock_ = node->get_clock();
@@ -109,6 +116,8 @@ private:
   std::shared_ptr<mrs_lib::TransformBroadcaster> broadcaster_;
 
   std::shared_ptr<estimation_manager::CommonHandlers_t> ch_;
+
+  std::unique_ptr<mrs_lib::errorgraph::ErrorPublisher> error_pub_;
 
   std::atomic_bool is_initialized_ = false;
 
@@ -261,13 +270,20 @@ private:
         try {
           broadcaster_->sendTransform(tf_mapping);
         }
+        catch (const std::exception &e) {
+          RCLCPP_ERROR(node_->get_logger(), "[%s]: Exception caught during publishing TF: %s - %s.", getPrintName().c_str(), tf_mapping.child_frame_id.c_str(),
+                       tf_mapping.header.frame_id.c_str());
+          error_pub_->addGeneralError(transform_manager::error_type_t::transform_failed, std::string("Could not publish mapping origin TF: ") + e.what());
+        }
         catch (...) {
           RCLCPP_ERROR(node_->get_logger(), "[%s]: Exception caught during publishing TF: %s - %s.", getPrintName().c_str(), tf_mapping.child_frame_id.c_str(),
                        tf_mapping.header.frame_id.c_str());
+          error_pub_->addGeneralError(transform_manager::error_type_t::transform_failed, "Could not publish mapping origin TF");
         }
       } else {
         RCLCPP_WARN_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NaN detected in transform from %s to %s. Not publishing tf.", getPrintName().c_str(),
                              tf_mapping.header.frame_id.c_str(), tf_mapping.child_frame_id.c_str());
+        error_pub_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in mapping origin, TF not published");
       }
 
       // debug timestamps: rot and alt timestamps should be as close as possible to lat_timestamp, the delay is the difference between current time and the time
