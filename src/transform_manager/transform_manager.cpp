@@ -38,6 +38,7 @@
 #include <mrs_uav_managers/estimation_manager/common_handlers.h>
 #include <transform_manager/tf_source.h>
 #include <transform_manager/tf_mapping_origin.h>
+#include <transform_manager/error_types.h>
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
 
@@ -234,20 +235,18 @@ private:
 
   void publishLocalTf();
 
-  void publishAmslTf(const double altitude, const rclcpp::Time &stamp);
+  void publishAmslTf(const double altitude, const rclcpp::Time &stamp, mrs_lib::errorgraph::ErrorPublisher &error_pub);
 
   // | -------------------- error publisher --------------------- |
 
-  enum class error_type_t : uint16_t
-  {
-    nans_in_transform,
-    nans_in_utm,
-    nans_in_rtk,
-    transform_failure,
-    no_gnss_fix,
-  };
-
   std::unique_ptr<mrs_lib::errorgraph::ErrorPublisher> error_publisher_;
+
+  // one error list per input, ids by reason (transform_manager::error_type_t)
+  std::unique_ptr<mrs_lib::errorgraph::ErrorPublisher> error_pub_uav_state_;
+  std::unique_ptr<mrs_lib::errorgraph::ErrorPublisher> error_pub_height_agl_;
+  std::unique_ptr<mrs_lib::errorgraph::ErrorPublisher> error_pub_gnss_;
+  std::unique_ptr<mrs_lib::errorgraph::ErrorPublisher> error_pub_rtk_;
+  std::unique_ptr<mrs_lib::errorgraph::ErrorPublisher> error_pub_orientation_;
 };
 /*//}*/
 
@@ -268,6 +267,12 @@ void TransformManager::initialize() {
   clock_ = node_->get_clock();
 
   error_publisher_ = std::make_unique<mrs_lib::errorgraph::ErrorPublisher>(node_, clock_, "TransformManager", "main");
+
+  error_pub_uav_state_   = error_publisher_->createComponent("main");
+  error_pub_height_agl_  = error_publisher_->createComponent("main");
+  error_pub_gnss_        = error_publisher_->createComponent("main");
+  error_pub_rtk_         = error_publisher_->createComponent("main");
+  error_pub_orientation_ = error_publisher_->createComponent("main");
 
   ch_ = std::make_shared<estimation_manager::CommonHandlers_t>();
 
@@ -351,7 +356,7 @@ void TransformManager::initialize() {
     double world_origin_x = 0;
     double world_origin_y = 0;
 
-    Support::loadWorldOrigin(param_loader, node_->get_logger(), error_publisher_, getPrintName(), world_origin_x, world_origin_y,
+    Support::loadWorldOrigin(param_loader, node_->get_logger(), *error_publisher_, getPrintName(), world_origin_x, world_origin_y,
                              world_origin_use_home_position_);
 
     world_origin_.x = world_origin_x;
@@ -492,7 +497,7 @@ void TransformManager::initialize() {
       error_publisher_->flushAndShutdown();
     }
 
-    tf_sources_.push_back(std::make_unique<TfSource>(tf_source_name, node_, source_param_loader, broadcaster_, ch_, is_utm_source));
+    tf_sources_.push_back(std::make_unique<TfSource>(tf_source_name, node_, source_param_loader, broadcaster_, ch_, is_utm_source, error_publisher_.get()));
   }
 
   // additionally publish tf of all available estimators
@@ -547,7 +552,7 @@ void TransformManager::initialize() {
       error_publisher_->flushAndShutdown();
     }
 
-    tf_sources_.push_back(std::make_unique<TfSource>(estimator_name, node_, estimator_param_loader, broadcaster_, ch_, is_utm_source));
+    tf_sources_.push_back(std::make_unique<TfSource>(estimator_name, node_, estimator_param_loader, broadcaster_, ch_, is_utm_source, error_publisher_.get()));
   }
 
   // initialize mapping_origin tf
@@ -600,7 +605,7 @@ void TransformManager::initialize() {
       error_publisher_->flushAndShutdown();
     }
 
-    tf_mapping_origin_ = std::make_unique<TfMappingOrigin>(node_, mapping_param_loader, broadcaster_, ch_);
+    tf_mapping_origin_ = std::make_unique<TfMappingOrigin>(node_, mapping_param_loader, broadcaster_, ch_, error_publisher_.get());
   }
 
   //}
@@ -765,13 +770,15 @@ void TransformManager::callbackUavState(const mrs_msgs::msg::UavState::ConstShar
       } else {
         RCLCPP_WARN_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NaN detected in transform from %s to %s. Not publishing tf.", getPrintName().c_str(),
                              tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
-        error_publisher_->addGeneralError(error_type_t::nans_in_transform, "NaN in stable_origin transform.");
+        error_pub_uav_state_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in UAV state, stable_origin not published");
       }
       RCLCPP_INFO_ONCE(node_->get_logger(), "[%s]: Broadcasting transform from parent frame: %s to child frame: %s", getPrintName().c_str(),
                        tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
     } else {
       RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: Could not transform pose to %s. Not publishing stable_origin transform.",
                             getPrintName().c_str(), first_frame_id_.c_str());
+      error_pub_uav_state_->addGeneralError(transform_manager::error_type_t::transform_failed,
+                                            "Could not transform UAV state to " + first_frame_id_ + ", stable_origin not published");
       return;
     }
     /*//}*/
@@ -805,7 +812,7 @@ void TransformManager::callbackUavState(const mrs_msgs::msg::UavState::ConstShar
     } else {
       RCLCPP_WARN_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NaN detected in transform from %s to %s. Not publishing tf.", getPrintName().c_str(),
                            tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
-      error_publisher_->addGeneralError(error_type_t::nans_in_transform, "NaN in fixed_origin transform.");
+      error_pub_uav_state_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in UAV state, fixed_origin not published");
     }
     RCLCPP_INFO_ONCE(node_->get_logger(), "[%s]: Broadcasting transform from parent frame: %s to child frame: %s", getPrintName().c_str(),
                      tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
@@ -818,6 +825,7 @@ void TransformManager::callbackUavState(const mrs_msgs::msg::UavState::ConstShar
     }
     catch (...) {
       RCLCPP_ERROR(node_->get_logger(), "exception caught ");
+      error_pub_uav_state_->addGeneralError(transform_manager::error_type_t::transform_failed, "Could not publish UAV state TFs");
     }
   }
 
@@ -901,11 +909,12 @@ void TransformManager::callbackHeightAgl(const mrs_msgs::msg::Float64Stamped::Co
     }
     catch (...) {
       RCLCPP_ERROR(node_->get_logger(), "exception caught ");
+      error_pub_height_agl_->addGeneralError(transform_manager::error_type_t::transform_failed, "Could not publish height_agl TF");
     }
   } else {
     RCLCPP_WARN_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NaN detected in transform from %s to %s. Not publishing tf.", getPrintName().c_str(),
                          tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
-    error_publisher_->addGeneralError(error_type_t::nans_in_transform, "NaN in height_agl transform.");
+    error_pub_height_agl_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in AGL height, height_agl not published");
   }
   RCLCPP_INFO_ONCE(node_->get_logger(), "[%s]: Broadcasting transform from parent frame: %s to child frame: %s", getPrintName().c_str(),
                    tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
@@ -928,7 +937,7 @@ void TransformManager::callbackAltitudeAmsl([[maybe_unused]] const mrs_msgs::msg
 
 /* publishAmslTf() //{ */
 
-void TransformManager::publishAmslTf(const double altitude, const rclcpp::Time &stamp) {
+void TransformManager::publishAmslTf(const double altitude, const rclcpp::Time &stamp, mrs_lib::errorgraph::ErrorPublisher &error_pub) {
 
   if (!is_initialized_) {
     return;
@@ -954,11 +963,12 @@ void TransformManager::publishAmslTf(const double altitude, const rclcpp::Time &
     }
     catch (...) {
       RCLCPP_ERROR(node_->get_logger(), "exception caught ");
+      error_pub.addGeneralError(transform_manager::error_type_t::transform_failed, "Could not publish AMSL TF");
     }
   } else {
     RCLCPP_WARN_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NaN detected in transform from %s to %s. Not publishing tf.", getPrintName().c_str(),
                          tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
-    error_publisher_->addGeneralError(error_type_t::nans_in_transform, "NaN in AMSL transform.");
+    error_pub.addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in altitude, AMSL not published");
   }
   RCLCPP_INFO_ONCE(node_->get_logger(), "[%s]: Broadcasting transform from parent frame: %s to child frame: %s", getPrintName().c_str(),
                    tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
@@ -1000,20 +1010,20 @@ void TransformManager::callbackGnss(const sensor_msgs::msg::NavSatFix::ConstShar
 
   if (!std::isfinite(out_x)) {
     RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NaN detected in UTM variable \"out_x\"!!!", getPrintName().c_str());
-    error_publisher_->addGeneralError(error_type_t::nans_in_utm, "NaN in UTM out_x.");
+    error_pub_gnss_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in GNSS, UTM not computed");
     return;
   }
 
   if (!std::isfinite(out_y)) {
     RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NaN detected in UTM variable \"out_y\"!!!", getPrintName().c_str());
-    error_publisher_->addGeneralError(error_type_t::nans_in_utm, "NaN in UTM out_y.");
+    error_pub_gnss_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in GNSS, UTM not computed");
     return;
   }
 
   if (msg->status.status == sensor_msgs::msg::NavSatStatus::STATUS_NO_FIX) {
     RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NavSatFix has no GNSS fix!!!", getPrintName().c_str());
     if (world_origin_use_home_position_ && !home_position_ready_) {
-      error_publisher_->addGeneralError(error_type_t::no_gnss_fix, "No GNSS fix for the home-position world origin.");
+      error_pub_gnss_->addGeneralError(transform_manager::error_type_t::no_fix, "No GNSS fix for the home-position world origin");
     }
     return;
   }
@@ -1023,7 +1033,7 @@ void TransformManager::callbackGnss(const sensor_msgs::msg::NavSatFix::ConstShar
   utm_origin.y = out_y;
   utm_origin.z = msg->altitude;
 
-  publishAmslTf(msg->altitude, msg->header.stamp);
+  publishAmslTf(msg->altitude, msg->header.stamp, *error_pub_gnss_);
 
   if (got_utm_offset_) {
     return;
@@ -1067,26 +1077,26 @@ void TransformManager::callbackRtkGps(const mrs_msgs::msg::RtkGps::ConstSharedPt
 
   if (!std::isfinite(msg->gps.latitude)) {
     RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s] NaN detected in RTK variable \"msg->latitude\"!!!", getPrintName().c_str());
-    error_publisher_->addGeneralError(error_type_t::nans_in_rtk, "NaN in RTK latitude.");
+    error_pub_rtk_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in RTK latitude");
     return;
   }
 
   if (!std::isfinite(msg->gps.longitude)) {
     RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s] NaN detected in RTK variable \"msg->longitude\"!!!", getPrintName().c_str());
-    error_publisher_->addGeneralError(error_type_t::nans_in_rtk, "NaN in RTK longitude.");
+    error_pub_rtk_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in RTK longitude");
     return;
   }
 
   if (!std::isfinite(msg->gps.altitude)) {
     RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s] NaN detected in RTK variable \"msg->altitude\"!!!", getPrintName().c_str());
-    error_publisher_->addGeneralError(error_type_t::nans_in_rtk, "NaN in RTK altitude.");
+    error_pub_rtk_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in RTK altitude");
     return;
   }
 
   if (msg->fix_type.fix_type != mrs_msgs::msg::RtkFixType::RTK_FIX) {
     RCLCPP_INFO_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s] %s RTK FIX", getPrintName().c_str(), Support::waiting_for_string.c_str());
     if (world_origin_use_home_position_ && !home_position_ready_) {
-      error_publisher_->addGeneralError(error_type_t::no_gnss_fix, "No RTK FIX for the home-position world origin.");
+      error_pub_rtk_->addGeneralError(transform_manager::error_type_t::no_fix, "No RTK FIX for the home-position world origin");
     }
     return;
   }
@@ -1102,7 +1112,7 @@ void TransformManager::callbackRtkGps(const mrs_msgs::msg::RtkGps::ConstSharedPt
     rtk_pos.pose = res.value();
   } else {
     RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: transform to fcu failed", getPrintName().c_str());
-    error_publisher_->addOneshotError("Transform RTK to FCU failed.");
+    error_pub_rtk_->addGeneralError(transform_manager::error_type_t::transform_failed, "Could not transform RTK to FCU");
     return;
   }
 
@@ -1111,7 +1121,7 @@ void TransformManager::callbackRtkGps(const mrs_msgs::msg::RtkGps::ConstSharedPt
   utm_origin.y = rtk_pos.pose.position.y;
   utm_origin.z = rtk_pos.pose.position.z;
 
-  publishAmslTf(rtk_pos.pose.position.z, msg->header.stamp);
+  publishAmslTf(rtk_pos.pose.position.z, msg->header.stamp, *error_pub_rtk_);
 
   if (got_utm_offset_) {
     return;
@@ -1348,6 +1358,8 @@ void TransformManager::publishFcuUntiltedTf(const geometry_msgs::msg::Quaternion
   }
   catch (...) {
     RCLCPP_ERROR(node_->get_logger(), "[%s]: Exception caught during getting heading", getPrintName().c_str());
+    error_pub_orientation_->addGeneralError(transform_manager::error_type_t::transform_failed,
+                                            "Could not get heading from orientation, fcu_untilted not published");
     return;
   }
   scope_timer.checkpoint("heading");
@@ -1374,7 +1386,7 @@ void TransformManager::publishFcuUntiltedTf(const geometry_msgs::msg::Quaternion
     broadcaster_->sendTransform(tf);
   } else {
     RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NaN encountered in fcu_untilted tf", getPrintName().c_str());
-    error_publisher_->addGeneralError(error_type_t::nans_in_transform, "NaN in FCU untilted TF.");
+    error_pub_orientation_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in orientation, fcu_untilted not published");
   }
   scope_timer.checkpoint("tf pub");
 }
@@ -1403,12 +1415,13 @@ void TransformManager::publishLocalTf() {
     catch (...) {
       RCLCPP_ERROR(node_->get_logger(), "[%s]: exception caught while publishing tf from %s to %s", getPrintName().c_str(), tf_msg.header.frame_id.c_str(),
                    tf_msg.child_frame_id.c_str());
+      error_pub_uav_state_->addGeneralError(transform_manager::error_type_t::transform_failed, "Could not publish local_origin TF");
     }
 
   } else {
     RCLCPP_WARN_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NaN detected in transform from %s to %s. Not publishing tf.", getPrintName().c_str(),
                          tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
-    error_publisher_->addGeneralError(error_type_t::nans_in_transform, "NaN in local_origin transform.");
+    error_pub_uav_state_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in UAV state, local_origin not published");
   }
   RCLCPP_INFO_ONCE(node_->get_logger(), "[%s]: Broadcasting transform from parent frame: %s to child frame: %s", getPrintName().c_str(),
                    tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
@@ -1430,7 +1443,6 @@ std::optional<geometry_msgs::msg::Pose> TransformManager::transformRtkToFcu(cons
   } else {
     RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: Could not obtain transform from %s to %s.", getPrintName().c_str(),
                           ch_->frames.ns_fcu_untilted.c_str(), ch_->frames.ns_fcu.c_str());
-    error_publisher_->addOneshotError("Could not obtain transform from fcu_untilted to fcu.");
     return {};
   }
 
@@ -1452,7 +1464,6 @@ std::optional<geometry_msgs::msg::Pose> TransformManager::transformRtkToFcu(cons
   } else {
     RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: Could not transform RTK pose from %s to %s.", getPrintName().c_str(),
                           utm_in_antenna.header.frame_id.c_str(), ch_->frames.ns_fcu.c_str());
-    error_publisher_->addOneshotError("Could not transform RTK pose to FCU frame.");
     return {};
   }
 

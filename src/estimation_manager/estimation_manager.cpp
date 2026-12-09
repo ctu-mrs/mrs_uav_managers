@@ -359,7 +359,7 @@ private:
     in_failsafe_state,
   };
 
-  std::unique_ptr<mrs_lib::errorgraph::ErrorPublisher> error_publisher_;
+  std::shared_ptr<mrs_lib::errorgraph::ErrorPublisher> error_publisher_;
 
   std::shared_ptr<CommonHandlers_t> ch_;
 
@@ -492,7 +492,7 @@ EstimationManager::EstimationManager(rclcpp::NodeOptions options) : mrs_lib::Nod
   node_  = this_node_ptr();
   clock_ = node_->get_clock();
 
-  error_publisher_ = std::make_unique<mrs_lib::errorgraph::ErrorPublisher>(node_, clock_, "EstimationManager", "main");
+  error_publisher_ = std::make_shared<mrs_lib::errorgraph::ErrorPublisher>(node_, clock_, "EstimationManager", "main");
   cbkgrp_subs_     = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   cbkgrp_sc_       = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   cbkgrp_ss_       = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -591,6 +591,8 @@ void EstimationManager::initialize() {
 
   ch_ = std::make_shared<CommonHandlers_t>();
 
+  ch_->error_publisher = error_publisher_;
+
   ch_->nodelet_name = nodelet_name_;
   ch_->package_name = package_name_;
 
@@ -664,7 +666,7 @@ void EstimationManager::initialize() {
     double world_origin_x = 0;
     double world_origin_y = 0;
 
-    Support::loadWorldOrigin(param_loader, node_->get_logger(), error_publisher_, getName(), world_origin_x, world_origin_y, world_origin_use_home_position_);
+    Support::loadWorldOrigin(param_loader, node_->get_logger(), *error_publisher_, getName(), world_origin_x, world_origin_y, world_origin_use_home_position_);
 
     ch_->world_origin.x = world_origin_x;
     ch_->world_origin.y = world_origin_y;

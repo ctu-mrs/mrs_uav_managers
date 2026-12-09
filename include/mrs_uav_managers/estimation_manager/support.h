@@ -354,9 +354,8 @@ public:
 
   /*//{ loadWorldOrigin() */
 
-  static bool loadWorldOrigin(mrs_lib::ParamLoader &param_loader, const rclcpp::Logger &logger,
-                              const std::unique_ptr<mrs_lib::errorgraph::ErrorPublisher> &error_publisher, const std::string &print_name,
-                              double &world_origin_x, double &world_origin_y, bool &world_origin_use_home_position) {
+  static bool loadWorldOrigin(mrs_lib::ParamLoader &param_loader, const rclcpp::Logger &logger, mrs_lib::errorgraph::ErrorPublisher &error_publisher,
+                              const std::string &print_name, double &world_origin_x, double &world_origin_y, bool &world_origin_use_home_position) {
 
     param_loader.loadParam("mrs_uav_managers/world_origin/use_home_position", world_origin_use_home_position, false);
 
@@ -391,15 +390,15 @@ public:
 
     } else {
       RCLCPP_ERROR(logger, "[%s]: mrs_uav_managers/world_origin/units must be (\"UTM\"|\"LATLON\"). Got '%s'", print_name.c_str(), world_origin_units.c_str());
-      error_publisher->addOneshotError("Invalid world_origin/units: must be 'UTM' or 'LATLON'.");
-      error_publisher->flushAndShutdown();
+      error_publisher.addOneshotError("Invalid world_origin/units: must be 'UTM' or 'LATLON'.");
+      error_publisher.flushAndShutdown();
       return false;
     }
 
     if (!is_origin_param_ok) {
       RCLCPP_ERROR(logger, "[%s]: Could not load all mandatory parameters from world file. Please check your world file.", print_name.c_str());
-      error_publisher->addOneshotError("Could not load all mandatory parameters from world file.");
-      error_publisher->flushAndShutdown();
+      error_publisher.addOneshotError("Could not load all mandatory parameters from world file.");
+      error_publisher.flushAndShutdown();
       return false;
     }
 

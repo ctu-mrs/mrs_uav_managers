@@ -23,8 +23,8 @@
 #include <mrs_msgs/msg/control_info.hpp>
 #include <mrs_msgs/msg/control_manager_diagnostics.hpp>
 #include <mrs_msgs/msg/cpu_load.hpp>
-#include <mrs_msgs/msg/errorgraph_element.hpp>
 #include <mrs_msgs/msg/errorgraph_element_array.hpp>
+#include <mrs_msgs/msg/errorgraph.hpp>
 #include <mrs_msgs/msg/estimation_diagnostics.hpp>
 #include <mrs_msgs/msg/float64_stamped.hpp>
 #include <mrs_msgs/msg/constraint_manager_diagnostics.hpp>
@@ -155,8 +155,9 @@ private:
 
   std::mutex errorgraph_mtx_; ///< guards errorgraph_ across timer and subscriber callbacks
 
-  mrs_lib::errorgraph::Errorgraph errorgraph_;            ///< dependency/error graph for readiness tracking
-  rclcpp::Duration                not_reporting_timeout_; ///< timeout before marking a topic as not reporting
+  mrs_lib::errorgraph::Errorgraph          errorgraph_;            ///< dependency/error graph for readiness tracking
+  rclcpp::Duration                         not_reporting_timeout_; ///< timeout before marking a topic as not reporting
+  mrs_lib::errorgraph::Errorgraph::graph_t last_errorgraph_;       ///< the last published snapshot of errorgraph_, guarded by errorgraph_mtx_
 
   std::shared_ptr<mrs_lib::errorgraph::ErrorPublisher> error_publisher_; ///< errorgraph reporting, shared with every sensor handler
 
@@ -231,9 +232,9 @@ private:
   // | ------------------------ UAV state ----------------------- |
   mrs_lib::PublisherHandler<mrs_msgs::msg::State> ph_uav_state_;
 
-  // | ----------------------- Root errors ----------------------- |
-  mrs_lib::PublisherHandler<mrs_msgs::msg::ErrorgraphElementArray> ph_root_errors_;
-  mrs_lib::SubscriberHandler<mrs_msgs::msg::ErrorgraphElement>     sh_errorgraph_error_msg_;
+  // | ------------------------ Errorgraph ---------------------- |
+  mrs_lib::PublisherHandler<mrs_msgs::msg::Errorgraph>              ph_errorgraph_;
+  mrs_lib::SubscriberHandler<mrs_msgs::msg::ErrorgraphElementArray> sh_errorgraph_error_msg_;
 
   // | -------------------- Sensor handlers --------------------- |
   DiagnosticsCommonHandlers_t                            common_handlers_; ///< transformer/body_frame shared with every sensor handler
@@ -272,7 +273,7 @@ private:
   // | ------------------------ Callbacks ----------------------- |
 
   /** @brief Callback for incoming error graph elements from other nodes. */
-  void cbk_errorgraph_element(const mrs_msgs::msg::ErrorgraphElement::ConstSharedPtr element_msg);
+  void cbk_errorgraph_elements(const mrs_msgs::msg::ErrorgraphElementArray::ConstSharedPtr msg);
 
   /**
    * @brief Check a subscriber for new messages, applying the not-reporting timeout.

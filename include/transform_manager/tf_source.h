@@ -13,6 +13,7 @@
 #include <mrs_lib/transformer.h>
 #include <mrs_lib/transform_broadcaster.h>
 #include <mrs_lib/gps_conversions.h>
+#include <mrs_lib/errorgraph/error_publisher.h>
 
 #include <tf2_ros/transform_broadcaster.h>
 #include <tf2_ros/static_transform_broadcaster.h>
@@ -27,6 +28,8 @@
 #include <mrs_uav_managers/estimation_manager/support.h>
 #include <mrs_uav_managers/estimation_manager/common_handlers.h>
 
+#include <transform_manager/error_types.h>
+
 namespace mrs_uav_managers
 {
 
@@ -39,8 +42,11 @@ public:
   /*//{ constructor */
   TfSource(const std::string &name, const rclcpp::Node::SharedPtr &node, std::shared_ptr<mrs_lib::ParamLoader> param_loader,
            const std::shared_ptr<mrs_lib::TransformBroadcaster> &broadcaster, const std::shared_ptr<estimation_manager::CommonHandlers_t> ch,
-           const bool is_utm_source)
+           const bool is_utm_source, mrs_lib::errorgraph::ErrorPublisher *error_publisher)
       : name_(name), broadcaster_(broadcaster), ch_(ch), is_utm_source_(is_utm_source) {
+
+    // own error list in the transform_manager's element, created before the subscribers start
+    error_pub_ = error_publisher->createComponent("main");
 
     node_  = node;
     clock_ = node->get_clock();
@@ -274,6 +280,8 @@ private:
 
   std::vector<std::pair<std::string, mrs_lib::PublisherHandler<nav_msgs::msg::Odometry>>> republishers_;
 
+  std::unique_ptr<mrs_lib::errorgraph::ErrorPublisher> error_pub_;
+
   mrs_lib::SubscriberHandler<nav_msgs::msg::Odometry>               sh_tf_source_odom_;
   mrs_lib::SubscriberHandler<geometry_msgs::msg::QuaternionStamped> sh_tf_source_att_;
   nav_msgs::msg::Odometry::ConstSharedPtr                           first_msg_;
@@ -450,6 +458,7 @@ private:
     } else {
       RCLCPP_WARN_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NaN detected in transform from %s to %s. Not publishing tf.", getPrintName().c_str(),
                            tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
+      error_pub_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in " + getName() + " odometry, TF not published");
     }
     RCLCPP_INFO_ONCE(node_->get_logger(), "[%s]: Broadcasting transform from parent frame: %s to child frame: %s based on topic: %s", getPrintName().c_str(),
                      tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str(), full_topic_odom_.c_str());
@@ -461,8 +470,13 @@ private:
     try {
       broadcaster_->sendTransform(tf_msgs);
     }
+    catch (const std::exception &e) {
+      RCLCPP_ERROR(node_->get_logger(), "exception caught ");
+      error_pub_->addGeneralError(transform_manager::error_type_t::transform_failed, "Could not publish " + getName() + " TF: " + e.what());
+    }
     catch (...) {
       RCLCPP_ERROR(node_->get_logger(), "exception caught ");
+      error_pub_->addGeneralError(transform_manager::error_type_t::transform_failed, "Could not publish " + getName() + " TF");
     }
   }
   /*//}*/
@@ -504,12 +518,18 @@ private:
         broadcaster_->sendTransform(tf_msg);
         scope_timer.checkpoint("after pub");
       }
+      catch (const std::exception &e) {
+        RCLCPP_ERROR(node_->get_logger(), "exception caught ");
+        error_pub_->addGeneralError(transform_manager::error_type_t::transform_failed, "Could not publish " + getName() + " TF: " + e.what());
+      }
       catch (...) {
         RCLCPP_ERROR(node_->get_logger(), "exception caught ");
+        error_pub_->addGeneralError(transform_manager::error_type_t::transform_failed, "Could not publish " + getName() + " TF");
       }
     } else {
       RCLCPP_WARN_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: NaN detected in transform from %s to %s. Not publishing tf.", getPrintName().c_str(),
                            tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str());
+      error_pub_->addGeneralError(transform_manager::error_type_t::nan_in_data, "NaN in " + getName() + " attitude, TF not published");
     }
     RCLCPP_INFO_ONCE(node_->get_logger(), "[%s]: Broadcasting transform from parent frame: %s to child frame: %s based on topic: %s", getPrintName().c_str(),
                      tf_msg.header.frame_id.c_str(), tf_msg.child_frame_id.c_str(), full_topic_attitude_.c_str());
@@ -637,6 +657,7 @@ private:
     } else {
       RCLCPP_ERROR_THROTTLE(node_->get_logger(), *clock_, 1000, "[%s]: Could not transform pose to %s. Not republishing odom in this frame.",
                             getPrintName().c_str(), frame_id.c_str());
+      error_pub_->addGeneralError(transform_manager::error_type_t::transform_failed, "Could not transform " + getName() + " odometry to " + frame_id);
       return;
     }
   }
