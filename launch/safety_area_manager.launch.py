@@ -17,6 +17,9 @@ from launch.substitutions import (
 )
 
 from ament_index_python.packages import get_package_share_directory
+from mrs_lib import component_container
+
+container_executable, container_arguments = component_container('events-cbg')
 
 def generate_launch_description():
 
@@ -275,9 +278,9 @@ def generate_launch_description():
         namespace=uav_name,
         name=namespace + '_container',
         package='rclcpp_components',
-        executable='component_container_events_cbg',
+        executable=container_executable,
         output="screen",
-        arguments=['--ros-args', '--log-level', LaunchConfiguration('log_level')],
+        arguments=container_arguments + ['--ros-args', '--log-level', LaunchConfiguration('log_level')],
         # prefix=['debug_roslaunch ' + os.ttyname(sys.stdout.fileno())],
         composable_node_descriptions=[safety_area_manager_node],
         parameters=[
