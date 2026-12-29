@@ -130,7 +130,7 @@ void DiagnosticsManager::initialize() {
 
   ph_errorgraph_ = mrs_lib::PublisherHandler<mrs_msgs::msg::Errorgraph>(node_, "~/errorgraph_out");
   sh_errorgraph_error_msg_ =
-      mrs_lib::SubscriberHandler<mrs_msgs::msg::ErrorgraphElement>(shopts, "~/errors_in", &DiagnosticsManager::cbk_errorgraph_element, this);
+      mrs_lib::SubscriberHandler<mrs_msgs::msg::ErrorgraphElementArray>(shopts, "~/errors_in", &DiagnosticsManager::cbk_errorgraph_elements, this);
 
   // | -------------------- GeneralRobotInfo -------------------- |
   ph_general_robot_info_ = mrs_lib::PublisherHandler<mrs_msgs::msg::GeneralRobotInfo>(node_, "~/general_robot_info_out");
@@ -593,11 +593,13 @@ void DiagnosticsManager::timerHostInfo() {
 
 // | ------------------------ callbacks ----------------------- |
 
-/* cbk_errorgraph_element() //{ */
+/* cbk_errorgraph_elements() //{ */
 
-void DiagnosticsManager::cbk_errorgraph_element(const mrs_msgs::msg::ErrorgraphElement::ConstSharedPtr element_msg) {
+void DiagnosticsManager::cbk_errorgraph_elements(const mrs_msgs::msg::ErrorgraphElementArray::ConstSharedPtr msg) {
   std::scoped_lock lck(errorgraph_mtx_);
-  errorgraph_.add_element_from_msg(*element_msg);
+  for (const auto &element : msg->elements) {
+    errorgraph_.add_element_from_msg(element);
+  }
 }
 
 //}
