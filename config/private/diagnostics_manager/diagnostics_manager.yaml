@@ -8,6 +8,7 @@ mrs_uav_managers:
       host_info: 1.0 # [Hz]
 
     timeout:
+      # also the limit of the errorgraph, must be longer than the period of the ErrorPublishers (1 s)
       not_reporting: 3.0 # [s]
 
     node_cpu_discovery_period: 5.0 # [s]
