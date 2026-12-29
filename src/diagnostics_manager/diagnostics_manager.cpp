@@ -85,6 +85,7 @@ void DiagnosticsManager::initialize() {
   const auto node_cpu_discovery_period_s = param_loader.loadParam2<double>("mrs_uav_managers/diagnostics_manager/node_cpu_discovery_period");
 
   not_reporting_timeout_ = param_loader.loadParam2<rclcpp::Duration>("mrs_uav_managers/diagnostics_manager/timeout/not_reporting");
+  errorgraph_            = mrs_lib::errorgraph::Errorgraph(clock_, not_reporting_timeout_);
 
   tim_mgr_ = std::make_shared<mrs_lib::TimeoutManager>(node_, rclcpp::Rate(1.0));
 
