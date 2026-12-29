@@ -1,2 +1,3 @@
 add_subdirectory(errorgraph_managers_report_waiting)
 add_subdirectory(errorgraph_managers_clear_after_startup)
+add_subdirectory(errorgraph_transform_manager_reasons)
